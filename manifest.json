@@ -1,0 +1,96 @@
+{
+  "$schema": "https://raw.githubusercontent.com/navidrome/navidrome/refs/heads/master/plugins/manifest-schema.json",
+  "name": "Artist Radio",
+  "author": "fluxopex",
+  "version": "0.1.0",
+  "description": "Builds artist radio from the chosen artist and the similar artists your metadata agents list",
+  "website": "https://github.com/fluxopex/navidrome-artist-radio",
+  "config": {
+    "schema": {
+      "type": "object",
+      "properties": {
+        "artist_share": {
+          "type": "integer",
+          "title": "Chosen artist (%)",
+          "description": "Share of songs by the chosen artist. The rest come from similar artists.",
+          "default": 50,
+          "minimum": 0,
+          "maximum": 100
+        },
+        "similar_artists": {
+          "type": "integer",
+          "title": "Similar artists",
+          "description": "How many similar artists in your library to draw from.",
+          "default": 20,
+          "minimum": 1,
+          "maximum": 100
+        },
+        "max_per_similar_artist": {
+          "type": "integer",
+          "title": "Songs per similar artist",
+          "description": "Most songs from any one similar artist. Relaxed only when the radio would run short.",
+          "default": 4,
+          "minimum": 1,
+          "maximum": 50
+        },
+        "song_choice": {
+          "type": "string",
+          "title": "Song choice",
+          "description": "balanced: popular, favourite and most played songs are more likely. popular: top songs first. random: every song is equally likely.",
+          "enum": ["balanced", "popular", "random"],
+          "default": "balanced"
+        },
+        "second_hop": {
+          "type": "boolean",
+          "title": "Widen when short",
+          "description": "When similar artists run out, use their similar artists too.",
+          "default": true
+        },
+        "song_radio": {
+          "type": "boolean",
+          "title": "Song radio",
+          "description": "Build radio started from a song the same way, using that song's artist.",
+          "default": true
+        }
+      }
+    },
+    "uiSchema": {
+      "type": "VerticalLayout",
+      "elements": [
+        {
+          "type": "HorizontalLayout",
+          "elements": [
+            { "type": "Control", "scope": "#/properties/artist_share", "options": { "slider": true } },
+            { "type": "Control", "scope": "#/properties/song_choice" }
+          ]
+        },
+        {
+          "type": "HorizontalLayout",
+          "elements": [
+            { "type": "Control", "scope": "#/properties/similar_artists" },
+            { "type": "Control", "scope": "#/properties/max_per_similar_artist" }
+          ]
+        },
+        {
+          "type": "HorizontalLayout",
+          "elements": [
+            { "type": "Control", "scope": "#/properties/second_hop" },
+            { "type": "Control", "scope": "#/properties/song_radio" }
+          ]
+        }
+      ]
+    }
+  },
+  "permissions": {
+    "users": {
+      "reason": "Build radio from the library, favourites and play counts of the person listening"
+    },
+    "subsonicapi": {
+      "reason": "Read similar artists, top songs and albums from your library"
+    },
+    "kvstore": {
+      "reason": "Cache each artist's top songs",
+      "maxSize": "10MB"
+    }
+  }
+}
