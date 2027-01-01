@@ -1,0 +1,16 @@
+{
+  "$schema": "https://raw.githubusercontent.com/navidrome/navidrome/refs/heads/master/plugins/manifest-schema.json",
+  "name": "Fake Agent",
+  "author": "integration tests",
+  "version": "0.0.0",
+  "description": "Answers similar artists and top songs from its own settings, for tests",
+  "config": {
+    "schema": {
+      "type": "object",
+      "properties": {
+        "data": { "type": "string" },
+        "throttle": { "type": "boolean" }
+      }
+    }
+  }
+}
