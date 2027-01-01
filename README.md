@@ -33,6 +33,9 @@ radio itself, from the artist and the similar artists your metadata agents list.
 5. Allow all users, then enable the plugin. It builds each radio as the person listening, so it does nothing for
    users it can't access.
 
+To update it, replace the file, choose **Rescan** under **Settings > Plugins**, then enable the plugin again. Navidrome
+turns a plugin off when its file changes, and keeps its settings.
+
 To remove it, disable the plugin and take `artist-radio` out of `Agents`.
 
 ## Settings
