@@ -63,6 +63,9 @@ Songs you rated 1 star never play. A song that's on several albums counts once.
   keep them as they were.
 - **Sound-analysis plugins.** If another plugin gives you song radio, turn off Song radio here to keep it.
 - **First radio for an artist.** It can take a few seconds while Navidrome looks the artist up. Later ones are quick.
+- **Busy metadata agents.** If your only metadata agent is refusing requests when you first open an artist or start
+  their radio, Navidrome can store "no similar artists" for a day, and radio plays only that artist until then. A
+  second agent in `Agents` makes that less likely.
 - **Players.** Navidrome may list `artist-radio` as a player for each listener. That's the plugin reading the library.
 
 ## Privacy
