@@ -15,8 +15,9 @@ const (
 // candidate is a song that could play, standing for every copy of it in its pool.
 type candidate struct {
 	song   song
-	key    string
-	rank   int // place in the artist's top songs, from 1. 0 if it isn't one
+	key    string // the same for copies of one recording
+	title  string // the same for every version of one song
+	rank   int    // place in the artist's top songs, from 1. 0 if it isn't one
 	recent bool
 	weight float64
 }
@@ -26,7 +27,9 @@ type pool struct {
 	artistID string
 	weight   float64
 	fresh    []candidate
+	versions []candidate // other versions of songs already in this radio, for when it runs short
 	served   []candidate // already sent in this radio, so a last resort
+	heard    []string    // titles of the songs the radio started from and already sent
 	taken    int
 }
 
@@ -34,12 +37,17 @@ type pool struct {
 type history struct {
 	recent map[string]bool // sent in the last week
 	served map[string]bool // sent in the current radio
-	start  song            // the song the radio started from, if any
+	start  song            // the song the radio started from, if any. A refill knows only its ID
 }
 
 // songKey is equal for copies of one recording on different releases.
 func songKey(s song) string {
 	return s.mainArtist().ID + "|" + titleKey(s.Title)
+}
+
+// versionKey is equal for every version of one song, such as the studio and live ones.
+func versionKey(s song) string {
+	return s.mainArtist().ID + "|" + songTitle(s.Title)
 }
 
 // newPool orders an artist's songs by the song choice setting and drops the ones that must not play.
@@ -63,15 +71,19 @@ func newPool(artistID string, weight float64, songs []song, top []topSong, past 
 	startKey := ""
 	if past.start.ID != "" {
 		startKey = songKey(past.start)
+		p.heard = append(p.heard, versionKey(past.start))
 	}
 	for _, key := range keys {
 		same := copies[key]
-		if key == startKey || slices.ContainsFunc(same, func(s song) bool {
-			return s.ID == past.start.ID || s.Rating == 1 || isSkipped(s.Title, set.skipWords)
-		}) {
+		title := versionKey(same[0])
+		if key == startKey || slices.ContainsFunc(same, func(s song) bool { return s.ID == past.start.ID }) {
+			p.heard = append(p.heard, title)
 			continue
 		}
-		c := candidate{song: same[rng.IntN(len(same))], key: key}
+		if slices.ContainsFunc(same, func(s song) bool { return s.Rating == 1 || isSkipped(s.Title, set.skipWords) }) {
+			continue
+		}
+		c := candidate{song: same[rng.IntN(len(same))], key: key, title: title}
 		served := false
 		for _, s := range same {
 			if rank := ranks[s.ID]; rank > 0 && (c.rank == 0 || rank < c.rank) {
@@ -83,10 +95,12 @@ func newPool(artistID string, weight float64, songs []song, top []topSong, past 
 		c.weight = songWeight(same, c, often, set.songChoice)
 		if served {
 			p.served = append(p.served, c)
+			p.heard = append(p.heard, title)
 		} else {
 			p.fresh = append(p.fresh, c)
 		}
 	}
+	shareWeights(p.fresh)
 	p.fresh = pickingOrder(p.fresh, set.songChoice, rng)
 	p.served = pickingOrder(p.served, set.songChoice, rng)
 	return p
@@ -147,6 +161,18 @@ func songWeight(same []song, c candidate, often int64, choice string) float64 {
 	return weight
 }
 
+// shareWeights makes a song as likely as its likeliest version, however many versions it has.
+func shareWeights(candidates []candidate) {
+	total, highest := map[string]float64{}, map[string]float64{}
+	for _, c := range candidates {
+		total[c.title] += c.weight
+		highest[c.title] = max(highest[c.title], c.weight)
+	}
+	for i, c := range candidates {
+		candidates[i].weight *= highest[c.title] / total[c.title]
+	}
+}
+
 // pickingOrder puts candidates in a random order where heavier ones tend to come first. The popular
 // choice puts top songs that weren't sent recently ahead of everything else.
 func pickingOrder(candidates []candidate, choice string, rng *rand.Rand) []candidate {
@@ -196,38 +222,58 @@ type pick struct {
 	artistID string
 }
 
-// mixer fills a radio from pools without using a recording twice.
+// mixer fills a radio from pools without using a recording twice. It uses a second version of a song
+// only when nothing else is left.
 type mixer struct {
-	count int
-	used  map[string]bool
-	picks []pick
-	rng   *rand.Rand
+	count  int
+	used   map[string]bool // recordings in the radio, by key
+	titles map[string]bool // songs in the radio in any version, by title
+	picks  []pick
+	rng    *rand.Rand
+}
+
+func newMixer(count int, rng *rand.Rand) *mixer {
+	return &mixer{count: count, used: map[string]bool{}, titles: map[string]bool{}, rng: rng}
+}
+
+// noteHeard counts songs that the listener already got from this radio as being in it.
+func (m *mixer) noteHeard(pools ...*pool) {
+	for _, p := range pools {
+		for _, title := range p.heard {
+			m.titles[title] = true
+		}
+	}
 }
 
 func (m *mixer) short() int {
 	return m.count - len(m.picks)
 }
 
-// dropUsed removes recordings already in the radio from the front of a list.
-func (m *mixer) dropUsed(candidates []candidate) []candidate {
-	for len(candidates) > 0 && m.used[candidates[0].key] {
-		candidates = candidates[1:]
+// ready reports whether a pool has a fresh song for the radio, and moves that song to the front. It
+// drops recordings already in the radio and sets other versions of its songs aside.
+func (m *mixer) ready(p *pool) bool {
+	for ; len(p.fresh) > 0; p.fresh = p.fresh[1:] {
+		c := p.fresh[0]
+		if m.used[c.key] {
+			continue
+		}
+		if !m.titles[c.title] {
+			return true
+		}
+		p.versions = append(p.versions, c)
 	}
-	return candidates
+	return false
 }
 
 func (m *mixer) add(p *pool, c candidate) {
-	m.used[c.key] = true
+	m.used[c.key], m.titles[c.title] = true, true
 	m.picks = append(m.picks, pick{c.song, p.artistID})
 	p.taken++
 }
 
 // fillFrom adds up to count fresh songs from one pool.
 func (m *mixer) fillFrom(p *pool, count int) {
-	for ; count > 0; count-- {
-		if p.fresh = m.dropUsed(p.fresh); len(p.fresh) == 0 {
-			return
-		}
+	for ; count > 0 && m.ready(p); count-- {
 		m.add(p, p.fresh[0])
 		p.fresh = p.fresh[1:]
 	}
@@ -240,7 +286,7 @@ func (m *mixer) fillAcross(pools []*pool, limit int) {
 		var open []*pool
 		left := false
 		for _, p := range pools {
-			if p.fresh = m.dropUsed(p.fresh); len(p.fresh) > 0 {
+			if m.ready(p) {
 				left = true
 				if p.taken < limit {
 					open = append(open, p)
@@ -279,15 +325,15 @@ func (m *mixer) choose(pools []*pool) *pool {
 	return pools[len(pools)-1]
 }
 
-// fillServed adds songs already sent in this radio, in random order.
-func (m *mixer) fillServed(pools []*pool) {
+// fillRest adds songs held back from every pool, in random order: other versions, or songs already sent.
+func (m *mixer) fillRest(pools []*pool, held func(*pool) []candidate) {
 	type choice struct {
 		pool *pool
 		candidate
 	}
 	var choices []choice
 	for _, p := range pools {
-		for _, c := range p.served {
+		for _, c := range held(p) {
 			choices = append(choices, choice{p, c})
 		}
 	}
@@ -302,19 +348,25 @@ func (m *mixer) fillServed(pools []*pool) {
 }
 
 // buildMix picks count songs: the chosen artist's share, then similar artists. If that falls short it
-// calls widen for more artists, then goes back to the chosen artist, then repeats songs from this radio.
+// calls widen for more artists, then goes back to the chosen artist, then adds other versions of songs
+// in this radio, then repeats songs.
 func buildMix(count int, set settings, chosen *pool, similar []*pool, widen func() []*pool, rng *rand.Rand) []song {
-	m := &mixer{count: count, used: map[string]bool{}, rng: rng}
+	m := newMixer(count, rng)
+	m.noteHeard(chosen)
+	m.noteHeard(similar...)
 	share, _ := set.split(count)
 	m.fillFrom(chosen, share)
 	m.fillAcross(similar, set.maxPerSimilar)
 	if m.short() > 0 && set.secondHop {
 		wider := widen()
+		m.noteHeard(wider...)
 		m.fillAcross(wider, set.maxPerSimilar)
 		similar = append(similar, wider...)
 	}
 	m.fillFrom(chosen, m.short())
-	m.fillServed(append([]*pool{chosen}, similar...))
+	all := append([]*pool{chosen}, similar...)
+	m.fillRest(all, func(p *pool) []candidate { return p.versions })
+	m.fillRest(all, func(p *pool) []candidate { return p.served })
 	return spread(m.picks, rng)
 }
 
