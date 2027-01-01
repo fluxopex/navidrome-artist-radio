@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help format format-check lint test build package-dev verify clean
+.PHONY: help format format-check lint test build package-dev package-release verify clean
 
 PLUGIN := artist-radio
 
@@ -25,7 +25,10 @@ package-dev: build ## Build artist-radio.ndp
 	rm -f $(PLUGIN).ndp
 	zip -q $(PLUGIN).ndp plugin.wasm manifest.json
 
+package-release: package-dev ## Build artist-radio.ndp and its checksum
+	shasum -a 256 $(PLUGIN).ndp > $(PLUGIN).ndp.sha256
+
 verify: format-check lint test package-dev ## Run every check
 
 clean: ## Remove build output
-	rm -f plugin.wasm $(PLUGIN).ndp
+	rm -f plugin.wasm $(PLUGIN).ndp $(PLUGIN).ndp.sha256
