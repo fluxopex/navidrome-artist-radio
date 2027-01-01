@@ -2,7 +2,7 @@
   "$schema": "https://raw.githubusercontent.com/navidrome/navidrome/refs/heads/master/plugins/manifest-schema.json",
   "name": "Artist Radio",
   "author": "fluxopex",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Builds artist radio from the chosen artist and the similar artists your metadata agents list",
   "website": "https://github.com/fluxopex/navidrome-artist-radio",
   "config": {

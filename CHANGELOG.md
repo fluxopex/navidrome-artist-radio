@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.0
 
 - Artist radio with an adjustable share of the chosen artist and similar artists, all from the library.
 - Radio started from a song or an album, built the same way.

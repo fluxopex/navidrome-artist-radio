@@ -37,6 +37,8 @@ To remove it, disable the plugin and take `artist-radio` out of `Agents`.
 
 ## Settings
 
+![The plugin's settings page in Navidrome](docs/settings.png)
+
 | Setting | Default | What it does |
 |---|---|---|
 | Chosen artist (%) | 50 | Share of songs by the artist you picked. The rest come from similar artists |
