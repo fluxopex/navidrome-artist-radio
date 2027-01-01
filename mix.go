@@ -15,9 +15,10 @@ const (
 // candidate is a song that could play, standing for every copy of it in its pool.
 type candidate struct {
 	song   song
-	key    string // the same for copies of one recording
-	title  string // the same for every version of one song
-	rank   int    // place in the artist's top songs, from 1. 0 if it isn't one
+	key    string   // the same for copies of one recording
+	title  string   // the same for every version of one song in its pool
+	shared []string // version keys, to find other versions of the song in any pool
+	rank   int      // place in the artist's top songs, from 1. 0 if it isn't one
 	recent bool
 	weight float64
 }
@@ -29,7 +30,7 @@ type pool struct {
 	fresh    []candidate
 	versions []candidate // other versions of songs already in this radio, for when it runs short
 	served   []candidate // already sent in this radio, so a last resort
-	heard    []string    // titles of the songs the radio started from and already sent
+	heard    []string    // version keys of the songs the radio started from and already sent
 	taken    int
 }
 
@@ -45,9 +46,18 @@ func songKey(s song) string {
 	return s.mainArtist().ID + "|" + titleKey(s.Title)
 }
 
-// versionKey is equal for every version of one song, such as the studio and live ones.
-func versionKey(s song) string {
-	return s.mainArtist().ID + "|" + songTitle(s.Title)
+// versionKeys returns a key for each artist credited on the song or owning its album. Versions of one
+// song, such as the studio and live ones, share a key even when one of them has a joint credit that is
+// an artist of its own, such as "Artist & Guest".
+func versionKeys(s song) []string {
+	title := songTitle(s.Title)
+	keys := []string{s.ArtistID + "|" + title}
+	for _, a := range slices.Concat(s.Artists, s.AlbumOwner) {
+		if a.isReal() {
+			keys = append(keys, a.ID+"|"+title)
+		}
+	}
+	return keys
 }
 
 // newPool orders an artist's songs by the song choice setting and drops the ones that must not play.
@@ -71,19 +81,19 @@ func newPool(artistID string, weight float64, songs []song, top []topSong, past 
 	startKey := ""
 	if past.start.ID != "" {
 		startKey = songKey(past.start)
-		p.heard = append(p.heard, versionKey(past.start))
+		p.heard = append(p.heard, versionKeys(past.start)...)
 	}
 	for _, key := range keys {
 		same := copies[key]
-		title := versionKey(same[0])
+		shared := versionKeys(same[0])
 		if key == startKey || slices.ContainsFunc(same, func(s song) bool { return s.ID == past.start.ID }) {
-			p.heard = append(p.heard, title)
+			p.heard = append(p.heard, shared...)
 			continue
 		}
 		if slices.ContainsFunc(same, func(s song) bool { return s.Rating == 1 || isSkipped(s.Title, set.skipWords) }) {
 			continue
 		}
-		c := candidate{song: same[rng.IntN(len(same))], key: key, title: title}
+		c := candidate{song: same[rng.IntN(len(same))], key: key, title: songTitle(same[0].Title), shared: shared}
 		served := false
 		for _, s := range same {
 			if rank := ranks[s.ID]; rank > 0 && (c.rank == 0 || rank < c.rank) {
@@ -95,7 +105,7 @@ func newPool(artistID string, weight float64, songs []song, top []topSong, past 
 		c.weight = songWeight(same, c, often, set.songChoice)
 		if served {
 			p.served = append(p.served, c)
-			p.heard = append(p.heard, title)
+			p.heard = append(p.heard, shared...)
 		} else {
 			p.fresh = append(p.fresh, c)
 		}
@@ -225,23 +235,27 @@ type pick struct {
 // mixer fills a radio from pools without using a recording twice. It uses a second version of a song
 // only when nothing else is left.
 type mixer struct {
-	count  int
-	used   map[string]bool // recordings in the radio, by key
-	titles map[string]bool // songs in the radio in any version, by title
-	picks  []pick
-	rng    *rand.Rand
+	count int
+	used  map[string]bool // recordings in the radio, by key
+	heard map[string]bool // songs in the radio in any version, by version key
+	picks []pick
+	rng   *rand.Rand
 }
 
 func newMixer(count int, rng *rand.Rand) *mixer {
-	return &mixer{count: count, used: map[string]bool{}, titles: map[string]bool{}, rng: rng}
+	return &mixer{count: count, used: map[string]bool{}, heard: map[string]bool{}, rng: rng}
 }
 
 // noteHeard counts songs that the listener already got from this radio as being in it.
 func (m *mixer) noteHeard(pools ...*pool) {
 	for _, p := range pools {
-		for _, title := range p.heard {
-			m.titles[title] = true
-		}
+		m.hear(p.heard)
+	}
+}
+
+func (m *mixer) hear(versionKeys []string) {
+	for _, key := range versionKeys {
+		m.heard[key] = true
 	}
 }
 
@@ -257,7 +271,7 @@ func (m *mixer) ready(p *pool) bool {
 		if m.used[c.key] {
 			continue
 		}
-		if !m.titles[c.title] {
+		if !slices.ContainsFunc(c.shared, func(key string) bool { return m.heard[key] }) {
 			return true
 		}
 		p.versions = append(p.versions, c)
@@ -266,7 +280,8 @@ func (m *mixer) ready(p *pool) bool {
 }
 
 func (m *mixer) add(p *pool, c candidate) {
-	m.used[c.key], m.titles[c.title] = true, true
+	m.used[c.key] = true
+	m.hear(c.shared)
 	m.picks = append(m.picks, pick{c.song, p.artistID})
 	p.taken++
 }
