@@ -2,6 +2,7 @@ package main
 
 import (
 	"strconv"
+	"strings"
 )
 
 const (
@@ -11,6 +12,11 @@ const (
 	keySongChoice       = "song_choice"
 	keySecondHop        = "second_hop"
 	keySongRadio        = "song_radio"
+	keyAlbumRadio       = "album_radio"
+	keyStayOnArtist     = "stay_on_artist"
+	keyAvoidRepeats     = "avoid_repeats"
+	keyFavourCloser     = "favour_closer"
+	keySkipWords        = "skip_words"
 	songChoiceBalanced  = "balanced"
 	songChoicePopular   = "popular"
 	songChoiceRandom    = "random"
@@ -27,6 +33,11 @@ type settings struct {
 	songChoice     string
 	secondHop      bool
 	songRadio      bool
+	albumRadio     bool
+	stayOnArtist   bool
+	avoidRepeats   bool
+	favourCloser   bool
+	skipWords      []string
 }
 
 // loadSettings reads options through get, which returns a value and whether it is set.
@@ -39,6 +50,11 @@ func loadSettings(get func(string) (string, bool)) settings {
 		songChoice:     songChoiceSetting(get),
 		secondHop:      boolSetting(get, keySecondHop, true),
 		songRadio:      boolSetting(get, keySongRadio, true),
+		albumRadio:     boolSetting(get, keyAlbumRadio, true),
+		stayOnArtist:   boolSetting(get, keyStayOnArtist, true),
+		avoidRepeats:   boolSetting(get, keyAvoidRepeats, true),
+		favourCloser:   boolSetting(get, keyFavourCloser, true),
+		skipWords:      wordsSetting(get, keySkipWords),
 	}
 }
 
@@ -80,4 +96,16 @@ func songChoiceSetting(get func(string) (string, bool)) string {
 	default:
 		return songChoiceBalanced
 	}
+}
+
+// wordsSetting splits a comma-separated list into words ready to compare with titles.
+func wordsSetting(get func(string) (string, bool), key string) []string {
+	raw, _ := get(key)
+	var words []string
+	for part := range strings.SplitSeq(raw, ",") {
+		if word := plainWords(part); word != "" {
+			words = append(words, word)
+		}
+	}
+	return words
 }

@@ -36,7 +36,7 @@
         "song_choice": {
           "type": "string",
           "title": "Song choice",
-          "description": "balanced: popular, favourite and most played songs are more likely. popular: top songs first. random: every song is equally likely.",
+          "description": "balanced: popular, favourite and most played songs are more likely. popular: top songs first. random: every song is equally likely. Songs you rated 1 star never play.",
           "enum": ["balanced", "popular", "random"],
           "default": "balanced"
         },
@@ -51,6 +51,36 @@
           "title": "Song radio",
           "description": "Build radio started from a song the same way, using that song's artist.",
           "default": true
+        },
+        "album_radio": {
+          "type": "boolean",
+          "title": "Album radio",
+          "description": "Build radio started from an album the same way, using the album's artist.",
+          "default": true
+        },
+        "stay_on_artist": {
+          "type": "boolean",
+          "title": "Stay on artist",
+          "description": "When an app asks for more songs during artist radio, keep using the artist you picked.",
+          "default": true
+        },
+        "avoid_repeats": {
+          "type": "boolean",
+          "title": "Avoid repeats",
+          "description": "Make songs from your recent radios less likely.",
+          "default": true
+        },
+        "favour_closer": {
+          "type": "boolean",
+          "title": "Favour closer artists",
+          "description": "Play more songs by the most similar artists.",
+          "default": true
+        },
+        "skip_words": {
+          "type": "string",
+          "title": "Skip versions",
+          "description": "Skip songs marked with these words, separated by commas, such as live, remix, intro. Only looks in brackets, after a dash, or at a whole title.",
+          "default": ""
         }
       }
     },
@@ -74,10 +104,25 @@
         {
           "type": "HorizontalLayout",
           "elements": [
-            { "type": "Control", "scope": "#/properties/second_hop" },
-            { "type": "Control", "scope": "#/properties/song_radio" }
+            { "type": "Control", "scope": "#/properties/favour_closer" },
+            { "type": "Control", "scope": "#/properties/second_hop" }
           ]
-        }
+        },
+        {
+          "type": "HorizontalLayout",
+          "elements": [
+            { "type": "Control", "scope": "#/properties/stay_on_artist" },
+            { "type": "Control", "scope": "#/properties/avoid_repeats" }
+          ]
+        },
+        {
+          "type": "HorizontalLayout",
+          "elements": [
+            { "type": "Control", "scope": "#/properties/song_radio" },
+            { "type": "Control", "scope": "#/properties/album_radio" }
+          ]
+        },
+        { "type": "Control", "scope": "#/properties/skip_words" }
       ]
     }
   },
@@ -86,10 +131,10 @@
       "reason": "Build radio from the library, favourites and play counts of the person listening"
     },
     "subsonicapi": {
-      "reason": "Read similar artists, top songs and albums from your library"
+      "reason": "Read artists, albums, songs, similar artists and top songs from your library"
     },
     "kvstore": {
-      "reason": "Cache each artist's top songs",
+      "reason": "Remember each artist's top songs and the songs recently sent to each listener",
       "maxSize": "10MB"
     }
   }
