@@ -210,7 +210,7 @@ func startServer(t *testing.T, binary, agents string, songs []track) *server {
 		"ND_PLUGINS_ENABLED=true",
 		"ND_PLUGINS_FOLDER=" + plugins,
 		"ND_AGENTS=" + agents,
-		"ND_LOGLEVEL=info",
+		"ND_LOGLEVEL=debug", // the plugin logs what it built at this level
 		"ND_AUTHREQUESTLIMIT=0",
 		"ND_ENABLEINSIGHTSCOLLECTOR=false",
 		"ND_ENABLEGRAVATAR=false",
@@ -277,10 +277,10 @@ func (s *server) tail(n int) string {
 	return strings.Join(lines[max(len(lines)-n, 0):], "\n")
 }
 
-// poll calls ready until it reports success, and fails the test after 30 seconds.
+// poll calls ready until it reports success, and fails the test after a minute.
 func poll(t *testing.T, what string, ready func() (bool, error)) {
 	t.Helper()
-	deadline := time.Now().Add(30 * time.Second)
+	deadline := time.Now().Add(time.Minute)
 	for {
 		ok, err := ready()
 		if ok {

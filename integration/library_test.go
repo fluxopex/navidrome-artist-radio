@@ -128,8 +128,9 @@ func agentData() (similar, top map[string][]string) {
 		chosenArtist:      similarArtists,
 		smallArtist:       smallSimilar,
 		compilationArtist: similarArtists[:3],
-		smallSimilar[0]:   {smallSimilar[1], smallArtist},
-		smallSimilar[1]:   {smallSimilar[0], smallArtist},
+		// These two don't list the small artist back, so radio moved to them would lose its songs.
+		smallSimilar[0]: {smallSimilar[1]},
+		smallSimilar[1]: {smallSimilar[0]},
 	}
 	top = map[string][]string{
 		chosenArtist: {"Breakwater", "Landfall", "Thaw", "Cormorant", "Ferry Bell"},

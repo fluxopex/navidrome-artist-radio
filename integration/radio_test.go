@@ -7,7 +7,9 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -128,6 +130,42 @@ func testPlugin(t *testing.T, h *harness) {
 		}
 	})
 
+	// A radio that comes up short is topped up by Navidrome, which asks the plugin for song radio on
+	// songs by the same artist. That must not end the artist radio, even when none of those songs
+	// was served.
+	run("short radio keeps artist", nil, func(t *testing.T) {
+		// None of the small artist's songs play while the radio starts, so it serves none of them.
+		rate := func(rating string) {
+			for _, s := range h.songs {
+				if s.Artist == smallArtist {
+					subsonic(t, h.server, adminName, "setRating", url.Values{"id": {s.ID}, "rating": {rating}})
+				}
+			}
+		}
+		rate("1")
+		defer rate("0")
+
+		built := "Built radio for " + smallArtist + ":"
+		before := h.logged(built)
+		songs := h.radio(t, adminName, h.artistID(t, smallArtist), 30)
+		if n := h.logged(built) - before; n < 2 {
+			t.Fatalf("the plugin built %d radios, so Navidrome did not top up with song radio", n)
+		}
+		i := slices.IndexFunc(songs, func(s song) bool { return slices.Contains(smallSimilar, s.Artist) })
+		if i < 0 {
+			t.Fatalf("no song by a similar artist:\n%s", describe(songs))
+		}
+
+		// With its songs playable again, a refill that stayed on the artist has its share of them.
+		rate("0")
+		next := h.radio(t, adminName, songs[i].ID, 10)
+		wantCount(t, next, 10)
+		wantOnly(t, next, append([]string{smallArtist}, smallSimilar...)...)
+		if n := countBy(next, smallArtist); n < 5 {
+			t.Errorf("%d songs by %s in the refill, want at least 5:\n%s", n, smallArtist, describe(next))
+		}
+	})
+
 	run("compilation only artist", nil, func(t *testing.T) {
 		songs := h.radio(t, adminName, h.artistID(t, compilationArtist), 20)
 		wantCount(t, songs, 20)
@@ -136,6 +174,7 @@ func testPlugin(t *testing.T, h *harness) {
 	})
 
 	run("song radio", nil, func(t *testing.T) {
+		h.endArtistRadio(t)
 		start := h.find(t, chosenArtist, "Fathoms")
 		songs := h.radio(t, adminName, start.ID, 30)
 		wantCount(t, songs, 30)
@@ -236,6 +275,15 @@ func testPlugin(t *testing.T, h *harness) {
 	})
 
 	run("song radio off", map[string]any{"song_radio": false}, func(t *testing.T) {
+		// Refills during artist radio do not depend on song radio.
+		playing := h.radio(t, adminName, chosenID(t), 10)
+		wantCount(t, playing, 10)
+		refill := h.radio(t, adminName, playing[0].ID, 10)
+		wantCount(t, refill, 10)
+		wantHalf(t, refill, chosenArtist)
+		wantOnly(t, refill, related...)
+
+		h.endArtistRadio(t)
 		passed := h.radio(t, adminName, h.find(t, chosenArtist, "Sextant").ID, 30)
 		if countBy(passed, unrelatedArtists...) == 0 {
 			t.Errorf("song radio was not passed on to Navidrome:\n%s", describe(passed))
@@ -250,6 +298,7 @@ func testPlugin(t *testing.T, h *harness) {
 
 	// With album radio off, Navidrome builds it from song radio, so that is turned off too to see it.
 	run("album radio off", map[string]any{"song_radio": false, "album_radio": false}, func(t *testing.T) {
+		h.endArtistRadio(t) // Navidrome builds the mix from songs on the album
 		songs := h.radio(t, adminName, h.find(t, chosenArtist, "Fathoms").AlbumID, 30)
 		if countBy(songs, unrelatedArtists...) == 0 {
 			t.Errorf("album radio was not passed on to Navidrome:\n%s", describe(songs))
@@ -289,6 +338,13 @@ func testPlugin(t *testing.T, h *harness) {
 		next := h.radio(t, adminName, fromSimilar.ID, 10)
 		wantCount(t, next, 10)
 		wantHalf(t, next, chosenArtist)
+
+		// Once another artist's song has ended the radio, that same song starts afresh.
+		h.endArtistRadio(t)
+		fresh := h.radio(t, adminName, fromSimilar.ID, 10)
+		wantCount(t, fresh, 10)
+		wantHalf(t, fresh, fromSimilar.Artist)
+		wantBy(t, fresh, chosenArtist, 0)
 	})
 
 	run("stay on artist off", map[string]any{"stay_on_artist": false}, func(t *testing.T) {
@@ -348,6 +404,33 @@ func testPlugin(t *testing.T, h *harness) {
 	})
 
 	run("user without a library", map[string]any{"artist_share": 100}, func(t *testing.T) { testLibraryAccess(t, h) })
+
+	logBuildTimes(t, h.server)
+}
+
+var builtLine = regexp.MustCompile(`Built radio for .*, (\d+) ms`)
+
+// logBuildTimes reports how long the plugin says its radios took to build.
+func logBuildTimes(t *testing.T, s *server) {
+	t.Helper()
+	var took []int
+	for _, match := range builtLine.FindAllStringSubmatch(s.log(), -1) {
+		ms, _ := strconv.Atoi(match[1])
+		took = append(took, ms)
+	}
+	if len(took) == 0 {
+		t.Log("the plugin logged no build times")
+		return
+	}
+	slices.Sort(took)
+	t.Logf("plugin build times: %d radios, median %d ms, longest %d ms", len(took), took[len(took)/2], took[len(took)-1])
+}
+
+// endArtistRadio starts radio from an unrelated artist's song, so that the next song radio is not
+// taken as a refill of an earlier artist radio.
+func (h *harness) endArtistRadio(t *testing.T) {
+	t.Helper()
+	h.radio(t, adminName, h.find(t, unrelatedArtists[0], unrelatedArtists[0]+" Song 1").ID, 1)
 }
 
 // testScan checks that Navidrome read every generated file as written.
