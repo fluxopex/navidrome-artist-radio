@@ -218,15 +218,9 @@ func TestSongRadio(t *testing.T) {
 
 func TestAlbumRadio(t *testing.T) {
 	w := newWorld()
-	before := len(w.store.values)
 	check(t, w.as("ana").byAlbum("chosen-0", 20), map[string]int{"chosen": 10, "near": 10})
-	for key := range w.store.values {
-		if !strings.HasPrefix(key, "top:") {
-			t.Errorf("album radio stored %s", key)
-		}
-	}
-	if len(w.store.values) == before {
-		t.Error("top songs weren't stored")
+	if current := w.as("ana").store.session("ana"); current.ArtistID != "" {
+		t.Errorf("album radio started an artist radio for %s", current.ArtistID)
 	}
 	w.values[keyAlbumRadio] = "false"
 	if songs := w.as("ana").byAlbum("chosen-0", 20); songs != nil {
@@ -318,19 +312,24 @@ func TestWhenARadioEnds(t *testing.T) {
 }
 
 func TestAvoidRepeats(t *testing.T) {
-	repeats := func(setting string) int {
-		w := newWorld()
-		w.values[keyAvoidRepeats] = setting
-		total := 0
-		for range 20 {
-			w.store.values = map[string][]byte{}
-			total += overlap(w.as("ana").byArtist("chosen", 20), w.as("ana").byArtist("chosen", 20))
-		}
-		return total
+	requests := map[string]func(*radio) []song{
+		"artist": func(r *radio) []song { return r.byArtist("chosen", 20) },
+		"album":  func(r *radio) []song { return r.byAlbum("chosen-0", 20) },
 	}
-	on, off := repeats("true"), repeats("false")
-	if on*2 > off {
-		t.Errorf("%d repeats with the setting on, %d with it off", on, off)
+	for name, request := range requests {
+		repeats := func(setting string) int {
+			w := newWorld()
+			w.values[keyAvoidRepeats] = setting
+			total := 0
+			for range 20 {
+				w.store.values = map[string][]byte{}
+				total += overlap(request(w.as("ana")), request(w.as("ana")))
+			}
+			return total
+		}
+		if on, off := repeats("true"), repeats("false"); on*2 > off {
+			t.Errorf("%s radio: %d repeats with the setting on, %d with it off", name, on, off)
+		}
 	}
 }
 

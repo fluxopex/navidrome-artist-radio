@@ -68,6 +68,8 @@ Songs you rated 1 star never play. A song that's on several albums counts once.
 - **Busy metadata agents.** If your only metadata agent is refusing requests when you first open an artist or start
   their radio, Navidrome can store "no similar artists" for a day, and radio plays only that artist until then. A
   second agent in `Agents` makes that less likely.
+- **Similar albums.** Some apps list similar albums by asking for album radio. The songs in those answers count as
+  recent, even though they weren't played.
 - **Players.** Navidrome may list `artist-radio` as a player for each listener. That's the plugin reading the library.
 
 ## Privacy

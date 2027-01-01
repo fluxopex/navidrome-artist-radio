@@ -84,8 +84,8 @@ func (r *radio) bySong(songID string, count int) []song {
 	return songs
 }
 
-// byAlbum builds radio for an album's artist. It isn't remembered, because some apps use the same
-// request to list similar albums.
+// byAlbum builds radio for an album's artist. Later requests don't stay on that artist, because some
+// apps use the same request to list similar albums.
 func (r *radio) byAlbum(albumID string, count int) []song {
 	if !r.set.albumRadio {
 		return nil
@@ -98,7 +98,9 @@ func (r *radio) byAlbum(albumID string, count int) []song {
 	if !start.owner().isReal() {
 		return nil
 	}
-	return r.build(start.owner().ID, count, fullReach, r.past(nil, song{}))
+	songs := r.build(start.owner().ID, count, fullReach, r.past(nil, song{}))
+	r.remember(songs)
+	return songs
 }
 
 // past gathers what the listener has heard.
