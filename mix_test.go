@@ -257,6 +257,56 @@ func TestOneVersionOfASong(t *testing.T) {
 	}
 }
 
+// TestJointCreditsAreVersions has two versions of one song that are credited differently, and checks that
+// only one of them plays.
+func TestJointCreditsAreVersions(t *testing.T) {
+	set := loadSettings(from(nil))
+	a, b, c := artist{ID: "a", Name: "A"}, artist{ID: "b", Name: "B"}, artist{ID: "c", Name: "C"}
+	joint, various := artist{ID: "a-b", Name: "A & B"}, artist{ID: "various", Name: "Various Artists"}
+	by := func(id string, owner artist, credits ...artist) song {
+		return song{ID: id, Title: "Shared (" + id + ")", Artist: credits[0].Name, ArtistID: credits[0].ID, Artists: credits, AlbumOwner: []artist{owner}}
+	}
+	tests := []struct {
+		name     string
+		chosen   []song
+		similarB []song
+		similarC []song
+		past     history
+		want     int // times the song plays
+	}{
+		{name: "joint name on the artist's album", chosen: []song{by("one", a, a), by("two", a, joint)}, want: 1},
+		{name: "guest credited first", chosen: []song{by("one", a, a), by("two", a, b, a)}, want: 1},
+		{name: "two similar artists together", similarB: []song{by("one", b, b, c)}, similarC: []song{by("two", c, c, b)}, want: 1},
+		{name: "joint name already sent", chosen: []song{by("one", a, a), by("two", a, joint)},
+			past: history{served: map[string]bool{"two": true}}},
+		{name: "started from the joint name", chosen: []song{by("one", a, a)}, past: history{start: by("two", a, joint)}},
+		{name: "refill from the joint name", chosen: []song{by("one", a, a), by("two", a, joint)}, past: history{start: song{ID: "two"}}},
+		{name: "different artists on compilations", similarB: []song{by("one", various, b)}, similarC: []song{by("two", various, c)}, want: 2},
+	}
+	for _, test := range tests {
+		for seed := range uint64(50) {
+			rng := seeded(seed)
+			build := func(id string, extra []song) *pool {
+				return newPool(id, 1, append(songsBy(id, 4), extra...), nil, test.past, set, rng)
+			}
+			// There's room for every song, so the song is missing only when it's held back.
+			m := newMixer(100, rng)
+			pools := []*pool{build("a", test.chosen), build("b", test.similarB), build("c", test.similarC)}
+			m.noteHeard(pools...)
+			m.fillAcross(pools, 10)
+			played := 0
+			for _, p := range m.picks {
+				if songTitle(p.song.Title) == "shared" {
+					played++
+				}
+			}
+			if played != test.want {
+				t.Fatalf("%s: the song played %d times, want %d", test.name, played, test.want)
+			}
+		}
+	}
+}
+
 func TestVersionsHeardFromOtherArtists(t *testing.T) {
 	set := loadSettings(from(nil))
 	past := history{served: map[string]bool{"b-0": true}}
