@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help format format-check lint test build package-dev verify clean
+.PHONY: help format format-check lint test build package-dev verify integration clean
 
 PLUGIN := artist-radio
 
@@ -27,5 +27,11 @@ package-dev: build ## Build artist-radio.ndp
 
 verify: format-check lint test package-dev ## Run every check
 
+integration: package-dev ## Run the tests against real Navidrome servers
+	GOOS=wasip1 GOARCH=wasm go build -tags integration -trimpath -buildmode=c-shared -o integration/fakeagent/plugin.wasm ./integration/fakeagent
+	rm -f integration/fakeagent/fakeagent.ndp
+	cd integration/fakeagent && zip -q fakeagent.ndp plugin.wasm manifest.json
+	go test -tags integration -count=1 -v ./integration
+
 clean: ## Remove build output
-	rm -f plugin.wasm $(PLUGIN).ndp
+	rm -f plugin.wasm $(PLUGIN).ndp integration/fakeagent/plugin.wasm integration/fakeagent/fakeagent.ndp
