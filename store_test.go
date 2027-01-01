@@ -96,3 +96,20 @@ func TestSessionKeepsTheNewestSongs(t *testing.T) {
 		t.Errorf("%d songs from %s", len(got.Songs), got.Songs[0])
 	}
 }
+
+func TestExtendingASession(t *testing.T) {
+	now := int64(1_800_000_000_000)
+	fake := newFakeStore(func() int64 { return now })
+	s := store{get: fake.get, set: fake.set}
+	s.saveSession("ana", session{ArtistID: "a", Songs: []string{"1"}})
+	s.extendSession("ana", "a", []string{"2"})
+	s.extendSession("ana", "a", []string{"3"})
+	if got := s.session("ana"); len(got.Songs) != 3 {
+		t.Errorf("songs %v, want all three", got.Songs)
+	}
+	s.saveSession("ana", session{ArtistID: "b", Songs: []string{"4"}})
+	s.extendSession("ana", "a", []string{"5"})
+	if got := s.session("ana"); got.ArtistID != "b" || len(got.Songs) != 1 {
+		t.Errorf("a late refill changed the new radio: %+v", got)
+	}
+}

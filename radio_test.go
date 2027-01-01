@@ -411,3 +411,24 @@ func TestChooseAlbums(t *testing.T) {
 		t.Error("changed the list it was given")
 	}
 }
+
+func TestRefillsAtTheSameTimeAreAllRemembered(t *testing.T) {
+	w := newWorld()
+	first := w.as("ana").byArtist("chosen", 10)
+	slow, quick := w.as("ana"), w.as("ana")
+	var inner []song
+	call := slow.library.call
+	slow.library.call = func(uri string) (string, error) {
+		if inner == nil {
+			inner = quick.bySong(first[0].ID, 10)
+		}
+		return call(uri)
+	}
+	outer := slow.bySong(first[1].ID, 10)
+	remembered := w.as("ana").store.session("ana").Songs
+	for _, id := range slices.Concat(ids(first), ids(inner), ids(outer)) {
+		if !slices.Contains(remembered, id) {
+			t.Errorf("forgot %s", id)
+		}
+	}
+}

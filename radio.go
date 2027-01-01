@@ -62,8 +62,7 @@ func (r *radio) bySong(songID string, count int) []song {
 	if slices.Contains(current.Songs, songID) {
 		songs := r.build(current.ArtistID, count, songReach, r.past(current.Songs, song{ID: songID}))
 		r.remember(songs)
-		current.Songs = append(current.Songs, ids(songs)...)
-		r.store.saveSession(user, current)
+		r.store.extendSession(user, current.ArtistID, ids(songs))
 		return songs
 	}
 

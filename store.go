@@ -112,3 +112,14 @@ func (s store) saveSession(user string, current session) {
 	}
 	s.save(listenerKey("radio:", user), current, sessionTTL)
 }
+
+// extendSession adds songs to a listener's artist radio. It reads the radio again first, because
+// other requests may have added to it, or started a new one, while these songs were being chosen.
+func (s store) extendSession(user, artistID string, songs []string) {
+	current := s.session(user)
+	if current.ArtistID != artistID {
+		return
+	}
+	current.Songs = append(current.Songs, songs...)
+	s.saveSession(user, current)
+}
