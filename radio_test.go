@@ -305,6 +305,12 @@ func TestWhenARadioEnds(t *testing.T) {
 		t.Error("radio from another song didn't end the artist radio")
 	}
 	songID = start()
+	w.songs["chosen-0"] = append(w.songs["chosen-0"], w.newSong("chosen-new", "chosen-0", "chosen"))
+	w.as("ana").bySong("chosen-new", 10)
+	if !usesChosen(songID, "ana") {
+		t.Error("another song by the chosen artist ended the radio")
+	}
+	songID = start()
 	w.values[keyStayOnArtist] = "false"
 	if usesChosen(songID, "ana") {
 		t.Error("stayed on the artist with the setting off")

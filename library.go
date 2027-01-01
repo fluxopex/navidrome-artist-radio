@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -55,6 +56,11 @@ func (s song) mainArtist() artist {
 		return s.Artists[0]
 	}
 	return artist{ID: s.ArtistID, Name: s.Artist}
+}
+
+// involves reports whether the artist is credited on the song or owns its album.
+func (s song) involves(artistID string) bool {
+	return s.ArtistID == artistID || slices.ContainsFunc(slices.Concat(s.Artists, s.AlbumOwner), func(a artist) bool { return a.ID == artistID })
 }
 
 // isBy reports whether the song is credited to the artist. On the artist's own albums that includes

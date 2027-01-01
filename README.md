@@ -58,7 +58,7 @@ Songs you rated 1 star never play. A song that's on several albums counts once.
 - **Small libraries.** When the library can't fill a radio, Navidrome adds its own picks. Those can include songs
   this plugin would skip.
 - **Stay on artist** lasts until six hours after the last request. Until then, radio started from a song that the
-  artist radio just played also uses the original artist. Starting radio from any other song or artist ends it.
+  artist radio just played also uses the original artist. Starting radio from another artist or their songs ends it.
 - **Playlist and genre mixes.** Navidrome builds these from song radio, so they change too. Turn off Song radio to
   keep them as they were.
 - **Sound-analysis plugins.** If another plugin gives you song radio, turn off Song radio here to keep it.
