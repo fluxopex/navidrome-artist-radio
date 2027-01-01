@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"reflect"
 	"testing"
 )
 
@@ -35,10 +36,10 @@ func TestDefaultsMatchManifest(t *testing.T) {
 	for key, property := range manifest.Config.Schema.Properties {
 		values[key] = fmt.Sprint(property.Default)
 	}
-	if len(values) != 6 {
-		t.Fatalf("manifest has %d settings, want 6", len(values))
+	if len(values) != 11 {
+		t.Fatalf("manifest has %d settings, want 11", len(values))
 	}
-	if got, want := loadSettings(from(values)), loadSettings(from(nil)); got != want {
+	if got, want := loadSettings(from(values)), loadSettings(from(nil)); !reflect.DeepEqual(got, want) {
 		t.Errorf("manifest defaults %+v, code defaults %+v", got, want)
 	}
 }
@@ -49,8 +50,24 @@ func TestUnusableValuesFallBack(t *testing.T) {
 	}))
 	want := settings{
 		artistShare: 50, similarArtists: 1, maxPerSimilar: 50, songChoice: songChoiceBalanced, secondHop: true, songRadio: true,
+		albumRadio: true, stayOnArtist: true, avoidRepeats: true, favourCloser: true,
 	}
-	if got != want {
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestSettingsAreRead(t *testing.T) {
+	got := loadSettings(from(map[string]string{
+		keyArtistShare: "30", keySimilarArtists: "7", keyMaxPerSimilar: "2", keySongChoice: "popular", keySecondHop: "false",
+		keySongRadio: "false", keyAlbumRadio: "false", keyStayOnArtist: "false", keyAvoidRepeats: "false",
+		keyFavourCloser: "false", keySkipWords: " Live, radio  edit ,,-",
+	}))
+	want := settings{
+		artistShare: 30, similarArtists: 7, maxPerSimilar: 2, songChoice: songChoicePopular,
+		skipWords: []string{"live", "radio edit"},
+	}
+	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
 }
