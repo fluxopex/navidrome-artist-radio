@@ -1,0 +1,277 @@
+package main
+
+import (
+	"fmt"
+	"math/rand/v2"
+	"testing"
+)
+
+func seeded(seed uint64) *rand.Rand {
+	return rand.New(rand.NewPCG(seed, seed))
+}
+
+func songsBy(artistID string, count int) []song {
+	songs := make([]song, count)
+	for i := range songs {
+		songs[i] = song{ID: fmt.Sprintf("%s-%d", artistID, i), Title: fmt.Sprintf("%s song %d", artistID, i), ArtistID: artistID}
+	}
+	return songs
+}
+
+func plainPool(artistID string, count int, set settings, rng *rand.Rand) *pool {
+	return newPool(artistID, 1, songsBy(artistID, count), nil, history{}, set, rng)
+}
+
+func countByArtist(songs []song) map[string]int {
+	counts := map[string]int{}
+	for _, s := range songs {
+		counts[s.ArtistID]++
+	}
+	return counts
+}
+
+func noMore() []*pool { return nil }
+
+// firstShare returns how often the song with this ID is picked first.
+func firstShare(t *testing.T, id string, build func(rng *rand.Rand) *pool) float64 {
+	t.Helper()
+	const rounds = 4000
+	hits := 0
+	for seed := range uint64(rounds) {
+		if build(seeded(seed)).fresh[0].song.ID == id {
+			hits++
+		}
+	}
+	return float64(hits) / rounds
+}
+
+func near(got, want float64) bool {
+	return got > want*0.85 && got < want*1.15
+}
+
+func TestMixKeepsTheShare(t *testing.T) {
+	for _, share := range []int{0, 20, 50, 100} {
+		set := loadSettings(from(nil))
+		set.artistShare = share
+		rng := seeded(1)
+		var similar []*pool
+		for i := range 20 {
+			similar = append(similar, plainPool(fmt.Sprint("s", i), 10, set, rng))
+		}
+		songs := buildMix(50, set, plainPool("chosen", 80, set, rng), similar, noMore, rng)
+		counts := countByArtist(songs)
+		if len(songs) != 50 || counts["chosen"] != share/2 {
+			t.Errorf("share %d: %d songs, %d by the chosen artist", share, len(songs), counts["chosen"])
+		}
+		for id, n := range counts {
+			if id != "chosen" && n > set.maxPerSimilar {
+				t.Errorf("share %d: %d songs by %s", share, n, id)
+			}
+		}
+	}
+}
+
+func TestMixFillsInOrder(t *testing.T) {
+	set := loadSettings(from(nil))
+	tests := []struct {
+		name                           string
+		chosen, similar, wider         int
+		secondHop                      bool
+		wantChosen, wantNear, wantWide int
+	}{
+		{"similar artists go over their limit first", 50, 30, 30, true, 10, 10, 0},
+		{"then wider artists", 50, 6, 30, true, 10, 6, 4},
+		{"then the chosen artist", 50, 6, 2, true, 12, 6, 2},
+		{"no wider artists when off", 50, 6, 30, false, 14, 6, 0},
+		{"similar artists cover a short chosen artist", 3, 30, 0, true, 3, 17, 0},
+		{"everything there is", 3, 4, 5, true, 3, 4, 5},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			set.secondHop = test.secondHop
+			rng := seeded(2)
+			wider := func() []*pool { return []*pool{plainPool("wide", test.wider, set, rng)} }
+			counts := countByArtist(buildMix(20, set, plainPool("chosen", test.chosen, set, rng),
+				[]*pool{plainPool("near", test.similar, set, rng)}, wider, rng))
+			if counts["chosen"] != test.wantChosen || counts["near"] != test.wantNear || counts["wide"] != test.wantWide {
+				t.Errorf("got %v", counts)
+			}
+		})
+	}
+}
+
+func TestWiderArtistsAreOnlyReadWhenShort(t *testing.T) {
+	set := loadSettings(from(nil))
+	rng := seeded(3)
+	buildMix(10, set, plainPool("chosen", 20, set, rng), []*pool{plainPool("near", 20, set, rng)}, func() []*pool {
+		t.Error("read wider artists for a full radio")
+		return nil
+	}, rng)
+}
+
+func TestSongWeights(t *testing.T) {
+	set := loadSettings(from(nil))
+	tests := []struct {
+		name   string
+		change func(s *song)
+		top    []topSong
+		recent bool
+		weight float64
+	}{
+		{"plain", func(*song) {}, nil, false, 1},
+		{"top 10", func(*song) {}, []topSong{{ID: "a-0"}}, false, 3},
+		{"top 50", func(*song) {}, append(make([]topSong, 10), topSong{ID: "a-0"}), false, 2},
+		{"favourite", func(s *song) { s.Starred = "2026-01-01T00:00:00Z" }, nil, false, 2},
+		{"5 stars", func(s *song) { s.Rating = 5 }, nil, false, 2},
+		{"4 stars", func(s *song) { s.Rating = 4 }, nil, false, 1.5},
+		{"3 stars", func(s *song) { s.Rating = 3 }, nil, false, 1},
+		{"most played", func(s *song) { s.PlayCount = 9 }, nil, false, 1.5},
+		{"recent", func(*song) {}, nil, true, 0.1},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			songs := songsBy("a", 5)
+			test.change(&songs[0])
+			past := history{recent: map[string]bool{"a-0": test.recent}}
+			got := firstShare(t, "a-0", func(rng *rand.Rand) *pool { return newPool("a", 1, songs, test.top, past, set, rng) })
+			if want := test.weight / (test.weight + 4); !near(got, want) {
+				t.Errorf("picked first %.3f of the time, want about %.3f", got, want)
+			}
+		})
+	}
+}
+
+func TestSongChoice(t *testing.T) {
+	songs := songsBy("a", 5)
+	songs[0].Starred, songs[0].Rating = "2026-01-01T00:00:00Z", 5
+	top := []topSong{{ID: "a-3"}, {ID: "a-1"}}
+
+	random := loadSettings(from(map[string]string{keySongChoice: songChoiceRandom}))
+	if got := firstShare(t, "a-0", func(rng *rand.Rand) *pool { return newPool("a", 1, songs, top, history{}, random, rng) }); !near(got, 0.2) {
+		t.Errorf("random picked a favourite first %.3f of the time, want about 0.2", got)
+	}
+
+	popular := loadSettings(from(map[string]string{keySongChoice: songChoicePopular}))
+	p := newPool("a", 1, songs, top, history{}, popular, seeded(4))
+	if p.fresh[0].song.ID != "a-3" || p.fresh[1].song.ID != "a-1" {
+		t.Errorf("popular started with %s and %s", p.fresh[0].song.ID, p.fresh[1].song.ID)
+	}
+	heard := history{recent: map[string]bool{"a-3": true}}
+	if p := newPool("a", 1, songs, top, heard, popular, seeded(4)); p.fresh[0].song.ID != "a-1" {
+		t.Errorf("popular started with the recent song's place held by %s", p.fresh[0].song.ID)
+	}
+}
+
+func TestPoolDropsSongsThatMustNotPlay(t *testing.T) {
+	for _, choice := range []string{songChoiceBalanced, songChoicePopular, songChoiceRandom} {
+		set := loadSettings(from(map[string]string{keySongChoice: choice, keySkipWords: "live"}))
+		songs := songsBy("a", 5)
+		songs[0].Rating = 1
+		songs[1].Title = "Something (Live)"
+		songs[2].Title = "The Start (2011 Remaster)"
+		past := history{start: song{ID: "elsewhere", Title: "The Start", ArtistID: "a"}}
+		p := newPool("a", 1, songs, nil, past, set, seeded(5))
+		if len(p.fresh) != 2 || len(p.served) != 0 {
+			t.Errorf("%s: %d fresh and %d served songs, want 2 and 0", choice, len(p.fresh), len(p.served))
+		}
+	}
+}
+
+func TestCopiesCountOnce(t *testing.T) {
+	set := loadSettings(from(nil))
+	songs := songsBy("a", 3)
+	songs[1].Title = songs[0].Title + " (Remastered)"
+	p := newPool("a", 1, songs, []topSong{{ID: "a-1"}}, history{}, set, seeded(6))
+	if len(p.fresh) != 2 {
+		t.Fatalf("%d songs, want 2", len(p.fresh))
+	}
+	for _, c := range p.fresh {
+		if c.song.ID == "a-0" {
+			t.Error("used another copy instead of the top song")
+		}
+	}
+
+	shared := songsBy("b", 1)
+	rng := seeded(7)
+	first, second := newPool("x", 1, shared, nil, history{}, set, rng), newPool("y", 1, shared, nil, history{}, set, rng)
+	if got := buildMix(10, set, first, []*pool{second}, noMore, rng); len(got) != 1 {
+		t.Errorf("a song two artists share was used %d times", len(got))
+	}
+}
+
+func TestServedSongsComeLast(t *testing.T) {
+	set := loadSettings(from(nil))
+	rng := seeded(8)
+	past := history{served: map[string]bool{"a-0": true, "a-1": true}}
+	build := func(count int) map[string]bool {
+		used := map[string]bool{}
+		for _, s := range buildMix(count, set, newPool("a", 1, songsBy("a", 6), nil, past, set, rng), nil, noMore, rng) {
+			used[s.ID] = true
+		}
+		return used
+	}
+	if used := build(4); len(used) != 4 || used["a-0"] || used["a-1"] {
+		t.Errorf("repeated a song while others were left: %v", used)
+	}
+	if used := build(6); len(used) != 6 {
+		t.Errorf("%d songs, want all 6", len(used))
+	}
+}
+
+func TestCloserArtistsPlayMore(t *testing.T) {
+	set := loadSettings(from(nil))
+	if a, b := closeness(0, 20, set), closeness(19, 20, set); a != 3 || b != 1 {
+		t.Errorf("weights %v to %v, want 3 to 1", a, b)
+	}
+	if closeness(0, 1, set) != 1 {
+		t.Error("a single artist needs no extra weight")
+	}
+	set.favourCloser = false
+	if closeness(0, 20, set) != 1 {
+		t.Error("weighed artists with the setting off")
+	}
+
+	near, far := 0, 0
+	for seed := range uint64(4000) {
+		rng := seeded(seed)
+		pools := []*pool{plainPool("near", 2, set, rng), plainPool("far", 2, set, rng)}
+		pools[0].weight = 3
+		m := &mixer{count: 1, used: map[string]bool{}, rng: rng}
+		m.fillAcross(pools, 4)
+		if m.picks[0].artistID == "near" {
+			near++
+		} else {
+			far++
+		}
+	}
+	if ratio := float64(near) / float64(far); ratio < 2.6 || ratio > 3.4 {
+		t.Errorf("the closer artist came first %.2f times as often, want about 3", ratio)
+	}
+}
+
+func TestSpreadKeepsArtistsApart(t *testing.T) {
+	for seed := range uint64(200) {
+		var picks []pick
+		for _, s := range songsBy("chosen", 25) {
+			picks = append(picks, pick{s, "chosen"})
+		}
+		for i := range 7 {
+			id := fmt.Sprint("s", i)
+			for _, s := range songsBy(id, 4)[:min(4, 25-4*i)] {
+				picks = append(picks, pick{s, id})
+			}
+		}
+		songs := spread(picks, seeded(seed))
+		if len(songs) != 50 {
+			t.Fatalf("%d songs, want 50", len(songs))
+		}
+		for i := 1; i < len(songs); i++ {
+			if songs[i].ArtistID == songs[i-1].ArtistID {
+				t.Fatalf("seed %d: %s plays twice in a row at %d", seed, songs[i].ArtistID, i)
+			}
+		}
+	}
+	if songs := spread(nil, seeded(1)); len(songs) != 0 {
+		t.Error("made songs out of nothing")
+	}
+}

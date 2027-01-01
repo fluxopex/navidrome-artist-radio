@@ -1,5 +1,10 @@
 # Changelog
 
-## Unreleased
+## 1.0.0
 
-- Plugin settings: share of the chosen artist, similar artists, songs per similar artist, song choice, widen when short and song radio.
+- Artist radio with an adjustable share of the chosen artist and similar artists, all from the library.
+- Radio started from a song or an album, built the same way.
+- Apps that ask for more songs during artist radio stay on the chosen artist.
+- Songs from recent radios are less likely, and closer artists play more.
+- Songs rated 1 star never play, and versions such as live or remix can be skipped.
+- Settings for all of the above.
