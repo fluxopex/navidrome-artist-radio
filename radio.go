@@ -55,28 +55,29 @@ func (r *radio) byArtist(artistID string, count int) []song {
 // the song's artist.
 func (r *radio) bySong(songID string, count int) []song {
 	user := r.library.user
+	var current session
 	if r.set.stayOnArtist {
-		current := r.store.session(user)
-		if slices.Contains(current.Songs, songID) {
-			songs := r.build(current.ArtistID, count, songReach, r.past(current.Songs, song{ID: songID}))
-			r.remember(songs)
-			current.Songs = append(current.Songs, ids(songs)...)
-			r.store.saveSession(user, current)
-			return songs
-		}
-		if current.ArtistID != "" {
-			r.store.saveSession(user, session{})
-		}
+		current = r.store.session(user)
 	}
-	if !r.set.songRadio {
-		return nil
+	if slices.Contains(current.Songs, songID) {
+		songs := r.build(current.ArtistID, count, songReach, r.past(current.Songs, song{ID: songID}))
+		r.remember(songs)
+		current.Songs = append(current.Songs, ids(songs)...)
+		r.store.saveSession(user, current)
+		return songs
 	}
+
 	start, err := r.library.song(songID)
 	if err != nil {
 		r.log(err.Error())
 		return nil
 	}
-	if !start.mainArtist().isReal() {
+	// A song by the same artist doesn't end their radio. Navidrome asks about some of them itself when
+	// a radio comes up short.
+	if current.ArtistID != "" && !start.involves(current.ArtistID) {
+		r.store.saveSession(user, session{})
+	}
+	if !r.set.songRadio || !start.mainArtist().isReal() {
 		return nil
 	}
 	songs := r.build(start.mainArtist().ID, count, songReach, r.past(nil, start))
