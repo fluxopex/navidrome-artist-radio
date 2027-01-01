@@ -33,6 +33,33 @@ func TestTitleKey(t *testing.T) {
 	}
 }
 
+func TestSongTitle(t *testing.T) {
+	same := [][]string{
+		{"Night Drive", "Night Drive (Live)", "Night Drive - Live at the Harbour", "Night Drive (Some Tour) [Live]",
+			"Night Drive (Acoustic)", "Night Drive (Someone's Remix)", "Night Drive (feat. Someone Else) [Demo]", "Night Drive – 2011 Remaster"},
+		{"(Hold On) Night Drive", "Night Drive (Radio Edit)"},
+		{"Suite (Part 1)", "Suite [Part 1] (Live)"},
+		{"(Live)", "[live]"},
+	}
+	for _, titles := range same {
+		for _, title := range titles[1:] {
+			if got, want := songTitle(title), songTitle(titles[0]); got != want {
+				t.Errorf("songTitle(%q) = %q, want %q", title, got, want)
+			}
+		}
+	}
+	different := []string{"Night Drive", "Night Driver", "Night", "Suite", "Suite (Part 1)", "Suite (Part 2)", "Suite, Pt. 3", "Suite - Pt. 4",
+		"(Live)", "???", "!!!", "夜のドライブ"}
+	titles := map[string]string{}
+	for _, title := range different {
+		key := songTitle(title)
+		if other, ok := titles[key]; ok {
+			t.Errorf("%q and %q count as one song", title, other)
+		}
+		titles[key] = title
+	}
+}
+
 func TestIsSkipped(t *testing.T) {
 	words := []string{"live", "radio edit", "intro"}
 	tests := map[string]bool{

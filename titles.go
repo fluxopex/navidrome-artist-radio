@@ -12,6 +12,9 @@ var releaseWords = []string{"remaster", "remastered", "digital", "digitally", "o
 // guestWords introduce a guest artist.
 var guestWords = []string{"feat", "ft", "featuring"}
 
+// partWords number the parts of a longer work, which are songs of their own.
+var partWords = []string{"part", "parts", "pt", "pts"}
+
 // plainWords reduces text to lower-case words separated by single spaces.
 func plainWords(text string) string {
 	return strings.Join(strings.FieldsFunc(strings.ToLower(text), func(r rune) bool {
@@ -90,6 +93,22 @@ func titleKey(title string) string {
 		return key
 	}
 	return strings.ToLower(strings.TrimSpace(title))
+}
+
+// songTitle is equal for titles that name the same song in any version, as with "Song" and "Song (Live)".
+func songTitle(title string) string {
+	name, versions := splitTitle(title)
+	key := withoutGuests(plainWords(name))
+	if key == "" {
+		return titleKey(title)
+	}
+	for _, version := range versions {
+		plain := plainWords(version)
+		if slices.ContainsFunc(partWords, func(word string) bool { return hasWords(plain, word) }) {
+			key += "|" + plain
+		}
+	}
+	return key
 }
 
 // withoutGuests drops the guest credit at the end of plain text, as in "song feat someone".

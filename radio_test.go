@@ -253,6 +253,29 @@ func TestRefillsStayOnTheArtist(t *testing.T) {
 	}
 }
 
+func TestRefillsKeepToOneVersionOfASong(t *testing.T) {
+	w := newWorld()
+	w.albums["chosen"] = append(w.albums["chosen"], "chosen-live")
+	w.owners["chosen-live"] = "chosen"
+	for album := range 6 {
+		for n := range 10 {
+			studio := fmt.Sprintf("chosen-%d-%d", album, n)
+			live := w.newSong(studio+"-live", "chosen-live", "chosen")
+			live.Title = "Song " + studio + " (Live)"
+			w.songs["chosen-live"] = append(w.songs["chosen-live"], live)
+		}
+	}
+	all := w.as("ana").byArtist("chosen", 50)
+	for range 3 {
+		refill := w.as("ana").bySong(all[len(all)-1].ID, 20)
+		check(t, refill, map[string]int{"chosen": 10, "near": 10})
+		all = append(all, refill...)
+	}
+	if n := repeatedTitles(all); n != 0 {
+		t.Errorf("%d songs played in a second version", n)
+	}
+}
+
 func TestRefillRepeatsOnlyWhenNothingIsLeft(t *testing.T) {
 	w := newWorld()
 	w.similar["chosen"] = nil

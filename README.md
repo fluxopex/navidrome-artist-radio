@@ -53,7 +53,8 @@ To remove it, disable the plugin and take `artist-radio` out of `Agents`.
 | Album radio | on | Builds radio started from an album the same way, using the album's artist |
 | Skip versions | empty | Skips songs marked with these words, such as `live, remix, intro`. Looks in brackets, after a dash, or at a whole title, so `live` skips "Song (Live)" but not "Live and Learn" |
 
-Songs you rated 1 star never play. A song that's on several albums counts once.
+Songs you rated 1 star never play. A song that's on several albums counts once. If you have several versions of a song,
+such as studio and live, a radio plays one of them and uses the others only when it would run short.
 
 ## Good to know
 

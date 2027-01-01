@@ -199,6 +199,127 @@ func TestCopiesCountOnce(t *testing.T) {
 	}
 }
 
+// withVersions returns an artist's songs, with a live version of each of the first few.
+func withVersions(artistID string, count, live int) []song {
+	songs := songsBy(artistID, count)
+	for i := range live {
+		s := songs[i]
+		s.ID, s.Title = s.ID+"-live", s.Title+" (Live at the Harbour)"
+		songs = append(songs, s)
+	}
+	return songs
+}
+
+// repeatedTitles counts the songs that are in the list in a second version.
+func repeatedTitles(songs []song) int {
+	titles := map[string]bool{}
+	for _, s := range songs {
+		titles[songTitle(s.Title)] = true
+	}
+	return len(songs) - len(titles)
+}
+
+func TestOneVersionOfASong(t *testing.T) {
+	set := loadSettings(from(nil))
+	tests := []struct {
+		name                    string
+		count, similar          int // songs wanted, and songs the similar artist has
+		past                    history
+		songs, repeated, chosen int
+		absent                  string // title that must not play in any version
+	}{
+		{name: "enough songs", count: 20, similar: 20, songs: 20, chosen: 10},
+		{name: "similar artist fills in", count: 30, similar: 20, songs: 30, chosen: 10},
+		{name: "runs short", count: 30, similar: 15, songs: 30, chosen: 15, repeated: 5},
+		{name: "one version already sent", count: 16, similar: 7, songs: 16, chosen: 9, absent: "a song 0",
+			past: history{served: map[string]bool{"a-0": true}}},
+		{name: "started from one version", count: 16, similar: 7, songs: 16, chosen: 9, absent: "a song 0",
+			past: history{start: song{ID: "a-0", Title: "a song 0", ArtistID: "a"}}},
+		{name: "started from a version on a compilation", count: 16, similar: 7, songs: 16, chosen: 9, absent: "a song 0",
+			past: history{start: song{ID: "elsewhere", Title: "a song 0 (Demo)", ArtistID: "a"}}},
+	}
+	for _, test := range tests {
+		for seed := range uint64(50) {
+			rng := seeded(seed)
+			chosen := newPool("a", 1, withVersions("a", 10, 10), nil, test.past, set, rng)
+			similar := []*pool{plainPool("b", test.similar, set, rng)}
+			got := buildMix(test.count, set, chosen, similar, noMore, rng)
+			if len(got) != test.songs || repeatedTitles(got) != test.repeated || countByArtist(got)["a"] != test.chosen {
+				t.Fatalf("%s: %d songs, %d in a second version, %d by the chosen artist, want %d, %d and %d", test.name,
+					len(got), repeatedTitles(got), countByArtist(got)["a"], test.songs, test.repeated, test.chosen)
+			}
+			for _, s := range got {
+				if songTitle(s.Title) == test.absent {
+					t.Fatalf("%s: played %q", test.name, s.Title)
+				}
+			}
+		}
+	}
+}
+
+func TestVersionsHeardFromOtherArtists(t *testing.T) {
+	set := loadSettings(from(nil))
+	past := history{served: map[string]bool{"b-0": true}}
+	for _, widened := range []bool{false, true} {
+		for seed := range uint64(50) {
+			rng := seeded(seed)
+			chosen := plainPool("a", 10, set, rng)
+			others := []*pool{newPool("b", 1, withVersions("b", 5, 5), nil, past, set, rng)}
+			similar, widen := others, noMore
+			if widened {
+				similar, widen = nil, func() []*pool { return others }
+			}
+			// 10 by the chosen artist and the 4 that weren't sent yet.
+			got := buildMix(14, set, chosen, similar, widen, rng)
+			if len(got) != 14 || repeatedTitles(got) != 0 {
+				t.Fatalf("widened %v: %d songs, %d in a second version", widened, len(got), repeatedTitles(got))
+			}
+			for _, s := range got {
+				if songTitle(s.Title) == "b song 0" {
+					t.Fatalf("widened %v: played %q after another version of it", widened, s.Title)
+				}
+			}
+		}
+	}
+}
+
+func TestVersionsComeBeforeRepeats(t *testing.T) {
+	set := loadSettings(from(nil))
+	past := history{served: map[string]bool{"a-0": true, "a-1": true}}
+	for seed := range uint64(50) {
+		rng := seeded(seed)
+		// 8 songs that weren't sent yet, and a live version of all 10.
+		got := buildMix(18, set, newPool("a", 1, withVersions("a", 10, 10), nil, past, set, rng), nil, noMore, rng)
+		if len(got) != 18 {
+			t.Fatalf("%d songs, want 18", len(got))
+		}
+		for _, s := range got {
+			if past.served[s.ID] {
+				t.Fatalf("repeated %q while versions were left", s.Title)
+			}
+		}
+	}
+}
+
+func TestVersionsShareTheirChance(t *testing.T) {
+	random := loadSettings(from(map[string]string{keySongChoice: songChoiceRandom}))
+	songs := withVersions("a", 5, 1)
+	build := func(rng *rand.Rand) *pool { return newPool("a", 1, songs, nil, history{}, random, rng) }
+	studio, live := firstShare(t, "a-0", build), firstShare(t, "a-0-live", build)
+	if !near(studio, 0.1) || !near(live, 0.1) {
+		t.Errorf("the versions came first %.3f and %.3f of the time, want 0.1 each", studio, live)
+	}
+
+	balanced := loadSettings(from(nil))
+	top := []topSong{{ID: "a-0"}}
+	build = func(rng *rand.Rand) *pool { return newPool("a", 1, songs, top, history{}, balanced, rng) }
+	studio, live = firstShare(t, "a-0", build), firstShare(t, "a-0-live", build)
+	// The top song weighs 3 and its live version 1, so together they get 3 of 7, split 3 to 1.
+	if !near(studio, 9.0/28) || !near(live, 3.0/28) {
+		t.Errorf("the top song came first %.3f of the time and its live version %.3f, want %.3f and %.3f", studio, live, 9.0/28, 3.0/28)
+	}
+}
+
 func TestServedSongsComeLast(t *testing.T) {
 	set := loadSettings(from(nil))
 	rng := seeded(8)
@@ -236,7 +357,7 @@ func TestCloserArtistsPlayMore(t *testing.T) {
 		rng := seeded(seed)
 		pools := []*pool{plainPool("near", 2, set, rng), plainPool("far", 2, set, rng)}
 		pools[0].weight = 3
-		m := &mixer{count: 1, used: map[string]bool{}, rng: rng}
+		m := newMixer(1, rng)
 		m.fillAcross(pools, 4)
 		if m.picks[0].artistID == "near" {
 			near++
